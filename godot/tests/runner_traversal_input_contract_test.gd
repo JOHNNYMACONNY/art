@@ -70,7 +70,7 @@ func _run() -> void:
 	if ui.traversal_button.visible:
 		await _fail("Foot traversal button leaked into vehicle driving", scene)
 		return
-	var brakes_before := brakes[0]
+	var brakes_before: int = int(brakes[0])
 	ui._input(_key(KEY_SPACE))
 	if traversals[0] != 2 or brakes[0] <= brakes_before:
 		await _fail("Vehicle Space no longer controls retained handbrake", scene)
