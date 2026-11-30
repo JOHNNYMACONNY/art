@@ -89,6 +89,36 @@ func _run() -> void:
 	runner.global_position = spawn
 	adapter.call("_update_bike_wayfinding")
 
+	# The rover's real [E] INTERCEPT prompt visually resembles [E] RIDE BIKE.
+	# When both are eligible near the actual courier, E must select the
+	# mission bike, not silently divert the player into salvage interception.
+	var crawler: UtilityCrawler = game.get("utility_crawler") as UtilityCrawler
+	var crawler_area: InteractableBase = crawler.get_node_or_null("UtilityCrawlerInteractable") as InteractableBase if crawler != null else null
+	if crawler_area == null:
+		await _fail("Opening rover interaction fixture is missing", game)
+		return
+	# At spawn the bike is too far away: the mission must not grant a
+	# priority boost from a stale proximity flag.
+	if adapter.call("get_mission_priority_interactable") == mount:
+		await _fail("Out-of-range opening bike incorrectly gets action focus", game)
+		return
+	var crawler_origin: Vector3 = crawler.global_position
+	crawler.global_position = bike.global_position + Vector3(0.0, 0.0, 0.6)
+	var near_bike: Vector3 = bike.global_position + Vector3(0.0, 0.0, 0.5)
+	var opening_prompt: String = _select_at(game, runner, near_bike)
+	if adapter.call("get_mission_priority_interactable") != mount:
+		await _fail("In-range courier bike is not the mission's interaction focus", game)
+		return
+	if not mount.can_interact(near_bike) or not crawler_area.can_interact(near_bike):
+		await _fail("Courier-versus-crawler opening overlap fixture was not eligible", game)
+		return
+	if opening_prompt != "[E] RIDE BIKE" or game.get("_active_target") != mount:
+		await _fail("Crawler intercepted opening courier E selection: %s" % opening_prompt, game)
+		return
+	crawler.global_position = crawler_origin
+	runner.global_position = spawn
+	_select_at(game, runner, spawn)
+
 	var marker: Label3D = tuner.get_node_or_null("MissionTunerMastMarker") as Label3D
 	var tuner_wayfinding: Label = adapter.get("_tuner_wayfinding_label") as Label
 	if tuner_wayfinding == null or tuner_wayfinding.visible:
