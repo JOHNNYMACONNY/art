@@ -8,6 +8,24 @@ extends CharacterBody3D
 @export var move_speed: float = 8.5
 @export var acceleration: float = 40.0
 @export var friction: float = 35.0
+# Grounded, physical traversal. The player has no free wall-climbing or flying.
+@export var gravity_strength: float = 24.0
+@export var jump_speed: float = 8.2
+@export var vault_max_height: float = 0.85
+@export var mantle_max_height: float = 1.35
+
+const TRAVERSE_NONE := 0
+const TRAVERSE_RISE := 1
+const TRAVERSE_CROSS := 2
+const GROUND_COYOTE_SECONDS := 0.11
+const TRAVERSE_PROBE_DISTANCE := 1.15
+const TRAVERSE_LANDING_DISTANCE := 1.35
+
+var _ground_coyote: float = 0.0
+var _traversal_consumed: bool = false
+var _traverse_stage: int = TRAVERSE_NONE
+var _traverse_target: Vector3 = Vector3.ZERO
+var _traverse_kind: String = ""
 
 @export var material_main: Material
 @export var material_visor: Material
@@ -54,6 +72,8 @@ var _strike_timer: float = 0.0
 var _strike_cooldown: float = 0.0
 
 signal footstep_triggered
+signal traversal_started(kind: String)
+signal traversal_finished(kind: String)
 signal strike_triggered(hit_target: Node3D, hit_pos: Vector3)
 signal strike_performed
 signal vitals_changed(health: float, armor: float)
@@ -64,6 +84,9 @@ var _step_timer: float = 0.0
 var _anim_time: float = 0.0
 
 func _ready() -> void:
+	# Floor snap retains grounding at the top of low slopes/ramps. It never
+	# authorizes stepping through a vertical wall.
+	floor_snap_length = 0.25
 	_setup_mesh_materials()
 	_setup_car_animations()
 	_setup_bike_animations()
@@ -187,6 +210,8 @@ func _physics_process(delta: float) -> void:
 			_reset_standing_pose()
 
 	if is_mounted:
+		_traverse_stage = TRAVERSE_NONE
+		_ground_coyote = 0.0
 		current_steering = move_toward(current_steering, target_steering, delta * 8.0)
 		if current_vehicle_posture == "car":
 			var target_anim := "car_drive"
@@ -209,12 +234,21 @@ func _physics_process(delta: float) -> void:
 		return
 
 	if is_input_locked:
+		_traverse_stage = TRAVERSE_NONE
 		velocity = Vector3.ZERO
 		_reset_standing_pose()
 		if anim_player and anim_player.has_animation("idle"):
 			if anim_player.current_animation != "idle":
 				anim_player.play("idle", 0.2)
 		return
+
+	if _traverse_stage != TRAVERSE_NONE:
+		_advance_traversal(delta)
+		return
+
+	# Grounding expires after a short coyote window; jumping is only legal
+	# while grounded (or immediately after running off a ledge).
+	_ground_coyote = GROUND_COYOTE_SECONDS if is_on_floor() else maxf(0.0, _ground_coyote - delta)
 
 	# Touch joystick has authority while active; otherwise accept physical/logical desktop keys.
 	var input_dir := joystick_vector
@@ -256,7 +290,9 @@ func _physics_process(delta: float) -> void:
 		var move_dir := (right_xz * normalized_input.x + forward_xz * (-normalized_input.y)).normalized()
 		var target_vel := move_dir * (move_speed * input_strength)
 
-		velocity = velocity.move_toward(target_vel, acceleration * delta)
+		var horizontal := Vector3(velocity.x, 0.0, velocity.z).move_toward(target_vel, acceleration * delta)
+		velocity.x = horizontal.x
+		velocity.z = horizontal.z
 
 		# 8-Way visual mesh facing direction
 		if mesh_pivot:
@@ -288,13 +324,19 @@ func _physics_process(delta: float) -> void:
 		if torso_node and not is_striking: torso_node.position.y = 1.15 + abs(sin(_anim_time * 2.0)) * 0.04
 		if head_node: head_node.position = Vector3(0, 1.48 + abs(sin(_anim_time * 2.0)) * 0.03, -0.06)
 
-		# Trigger footstep audio event periodically
-		_step_timer += delta * velocity.length()
-		if _step_timer > 3.0:
+		# Trigger recorded footstep audio only while physically grounded.
+		# Jump velocity is vertical and must never count as foot travel.
+		if is_on_floor():
+			_step_timer += delta * Vector2(velocity.x, velocity.z).length()
+			if _step_timer > 3.0:
+				_step_timer = 0.0
+				emit_signal("footstep_triggered")
+		else:
 			_step_timer = 0.0
-			emit_signal("footstep_triggered")
 	else:
-		velocity = velocity.move_toward(Vector3.ZERO, friction * delta)
+		var horizontal := Vector3(velocity.x, 0.0, velocity.z).move_toward(Vector3.ZERO, friction * delta)
+		velocity.x = horizontal.x
+		velocity.z = horizontal.z
 		_step_timer = 0.0
 		if not is_striking:
 			_reset_standing_pose()
@@ -303,7 +345,129 @@ func _physics_process(delta: float) -> void:
 				anim_player.play("idle", 0.2)
 				anim_player.speed_scale = 1.0
 
+	# Separate vertical collision from screen-relative horizontal movement.
+	# Old velocity.move_toward(target_vel) used to erase the Y component.
+	if is_on_floor() and velocity.y <= 0.0:
+		velocity.y = -0.1
+	else:
+		velocity.y = maxf(velocity.y - gravity_strength * delta, -35.0)
 	move_and_slide()
+	# Only a fresh physical slide proves landing. move_and_collide during
+	# vault/mantle does not refresh the old floor flag, so clearing this
+	# latch before move_and_slide could allow a midair second jump.
+	if is_on_floor() and velocity.y <= 0.0:
+		_traversal_consumed = false
+
+# One contextual input: low obstruction = quick vault; reachable tall ledge
+# = deliberate mantle; empty space = normal gravity-driven jump.
+# All traversal actions require grounded state, collision checks and an
+# unmounted, unlocked player. Striking stays on J.
+func request_traversal_action() -> bool:
+	if is_mounted or is_input_locked or is_striking or _traverse_stage != TRAVERSE_NONE or _traversal_consumed:
+		return false
+	if not is_on_floor() and _ground_coyote <= 0.0:
+		return false
+	var ledge := _scan_contextual_ledge()
+	if not ledge.is_empty():
+		_traverse_target = ledge["target"] as Vector3
+		_traverse_kind = str(ledge["kind"])
+		_traverse_stage = TRAVERSE_RISE
+		_traversal_consumed = true
+		_ground_coyote = 0.0
+		velocity = Vector3.ZERO
+		traversal_started.emit(_traverse_kind)
+		return true
+	velocity.y = jump_speed
+	_traversal_consumed = true
+	_ground_coyote = 0.0
+	traversal_started.emit("jump")
+	return true
+
+func _scan_contextual_ledge() -> Dictionary:
+	if not is_inside_tree():
+		return {}
+	var forward := get_facing_direction()
+	forward.y = 0.0
+	if forward.length_squared() < 0.1:
+		return {}
+	forward = forward.normalized()
+	var state := get_world_3d().direct_space_state
+	var front_query := PhysicsRayQueryParameters3D.create(
+		global_position + Vector3.UP * 0.33,
+		global_position + Vector3.UP * 0.33 + forward * TRAVERSE_PROBE_DISTANCE,
+		collision_mask,
+		[get_rid()]
+	)
+	var front := state.intersect_ray(front_query)
+	if front.is_empty() or not (front.get("collider") is StaticBody3D):
+		return {}
+	var side_normal: Vector3 = front["normal"] as Vector3
+	if side_normal.dot(forward) > -0.4 or absf(side_normal.y) > 0.35:
+		return {}
+	var top_at := global_position + forward * TRAVERSE_LANDING_DISTANCE
+	var top_query := PhysicsRayQueryParameters3D.create(
+		Vector3(top_at.x, global_position.y + mantle_max_height + 1.2, top_at.z),
+		Vector3(top_at.x, global_position.y - 0.25, top_at.z),
+		collision_mask,
+		[get_rid()]
+	)
+	var top := state.intersect_ray(top_query)
+	if top.is_empty() or not (top.get("collider") is StaticBody3D):
+		return {}
+	var top_normal: Vector3 = top["normal"] as Vector3
+	if top_normal.dot(Vector3.UP) < 0.85:
+		return {}
+	var raised := (top["position"] as Vector3).y - global_position.y
+	if raised < 0.24 or raised > mantle_max_height:
+		return {}
+	var landing: Vector3 = top["position"] as Vector3
+	landing.y += 0.06
+	var capsule := get_node_or_null("CollisionShape3D") as CollisionShape3D
+	if capsule == null or capsule.shape == null:
+		return {}
+	var occupancy := PhysicsShapeQueryParameters3D.new()
+	occupancy.shape = capsule.shape
+	occupancy.transform = Transform3D(
+		global_transform.basis, landing + Vector3.UP * 0.9
+	)
+	occupancy.collision_mask = collision_mask
+	occupancy.exclude = [get_rid()]
+	occupancy.margin = 0.015
+	if not state.intersect_shape(occupancy, 1).is_empty():
+		return {}
+	return {
+		"target": landing,
+		"kind": "vault" if raised <= vault_max_height else "mantle",
+	}
+
+func _advance_traversal(delta: float) -> void:
+	velocity = Vector3.ZERO
+	var speed := 7.0 if _traverse_kind == "vault" else 4.5
+	if _traverse_stage == TRAVERSE_RISE:
+		# Raise the *real* capsule above the ledge before crossing. No free
+		# lerp/teleport through geometry: abort if this physical sweep hits.
+		var rise := _traverse_target.y + 0.08 - global_position.y
+		if rise > 0.025:
+			var collision := move_and_collide(Vector3.UP * minf(speed * delta, rise))
+			if collision != null:
+				_traverse_stage = TRAVERSE_NONE
+				return
+		else:
+			_traverse_stage = TRAVERSE_CROSS
+	if _traverse_stage == TRAVERSE_CROSS:
+		var across := Vector3(
+			_traverse_target.x - global_position.x,
+			0.0,
+			_traverse_target.z - global_position.z
+		)
+		if across.length() <= 0.07:
+			var finished_kind := _traverse_kind
+			_traverse_stage = TRAVERSE_NONE
+			traversal_finished.emit(finished_kind)
+		else:
+			var collision := move_and_collide(across.limit_length(speed * delta))
+			if collision != null:
+				_traverse_stage = TRAVERSE_NONE
 
 func set_safe_recovery_enabled(enabled: bool) -> void:
 	_safe_recovery_enabled = enabled

@@ -436,6 +436,7 @@ func _ready() -> void:
 		touch_ui.joystick_vector_updated.connect(_on_joystick_vector_updated)
 		touch_ui.action_button_pressed.connect(_on_action_pressed)
 		touch_ui.strike_pressed.connect(_on_strike_pressed)
+		touch_ui.traversal_pressed.connect(_on_traversal_pressed)
 		touch_ui.peel_gesture_dragged.connect(_on_peel_gesture_dragged)
 		touch_ui.peel_gesture_released.connect(_on_peel_gesture_released)
 		touch_ui.tuner_dragged.connect(_on_tuner_dragged)
@@ -1331,6 +1332,12 @@ func _on_vehicle_dismounted_generic(exiting_vehicle: Node3D = null) -> void:
 			audio_mgr.clear_vehicle_feedback()
 		if pursuer and pursuer.is_active:
 			pursuer.target_node = player
+
+func _on_traversal_pressed() -> void:
+	if player != null and touch_ui != null \
+	and touch_ui.current_mode == TouchControlsUI.UIMode.FOOT_TRAVERSAL \
+	and not touch_ui.is_interaction_input_locked():
+		player.request_traversal_action()
 
 func _on_strike_pressed() -> void:
 	if player and not player.is_mounted and not player.is_input_locked:
