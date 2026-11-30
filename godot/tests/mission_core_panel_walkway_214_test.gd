@@ -46,7 +46,7 @@ func _run() -> void:
     camera.set_process(false)
     camera.set_physics_process(false)
     camera.global_transform = Transform3D(Basis.IDENTITY, Vector3(0.0, 12.0, 10.0))
-    runner.global_position = Vector3(0.0, 0.0, -2.0)
+    runner.global_position = Vector3(0.0, 0.0, -0.9)
     runner.velocity = Vector3.ZERO
     var started: Vector3 = runner.global_position
     runner.set_joystick_input(Vector2(0.0, -1.0))
