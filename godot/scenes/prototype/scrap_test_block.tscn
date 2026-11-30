@@ -178,7 +178,7 @@ surface_material_override/0 = SubResource("StandardMaterial3D_scrap")
 shape = SubResource("BoxShape3D_step")
 
 [node name="PanelAccessRamp" type="StaticBody3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 0.968912, 0.247404, 0, -0.247404, 0.968912, 0, 0.28, -3.2)
+transform = Transform3D(1, 0, 0, 0, 0.968912, -0.247404, 0, 0.247404, 0.968912, 0, 0.28, -3.2)
 
 [node name="RampMesh" type="MeshInstance3D" parent="PanelAccessRamp"]
 mesh = SubResource("BoxMesh_panel_access_ramp")
