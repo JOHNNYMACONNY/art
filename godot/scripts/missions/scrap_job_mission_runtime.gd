@@ -265,10 +265,21 @@ func get_mission_priority_interactable() -> InteractableBase:
 	if not _bound or mission == null:
 		return null
 	# The rover can overlap the courier bike during the opening search.
-	# Prefer the authored objective only when mounting is actually eligible;
-	# the root target selector retains all range/power checks.
+	# An eligible retained tuner/panel must still win if a player deliberately
+	# works the puzzle before mounting; early-order puzzle input is supported.
+	# Confirm current physical distance as well as retained eligibility so a
+	# teleported/repositioned actor cannot retain a stale bike focus.
 	if mission.phase == MissionScript.Phase.GET_BIKE:
-		return _courier_bike.get("mount_interactable") as InteractableBase
+		for puzzle in [_corroded_panel, _signal_tuner]:
+			var puzzle_action: InteractableBase = puzzle as InteractableBase
+			if puzzle_action != null \
+			and puzzle_action.global_position.distance_to(_runner.global_position) <= puzzle_action.interaction_radius \
+			and puzzle_action.can_interact(_runner.global_position):
+				return puzzle_action
+		var mount: InteractableBase = _courier_bike.get("mount_interactable") as InteractableBase
+		if mount != null and mount.global_position.distance_to(_runner.global_position) <= mount.interaction_radius:
+			return mount
+		return null
 	if mission.phase == MissionScript.Phase.SPOOF_SIGNAL:
 		return _signal_tuner as InteractableBase
 	if mission.phase == MissionScript.Phase.EXTRACT_CORE:
