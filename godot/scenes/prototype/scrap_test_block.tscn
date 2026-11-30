@@ -178,6 +178,8 @@ surface_material_override/0 = SubResource("StandardMaterial3D_scrap")
 shape = SubResource("BoxShape3D_step")
 
 [node name="PanelAccessRamp" type="StaticBody3D" parent="."]
+# Separate on-foot walkway from vehicle pursuit/escape collision.
+collision_layer = 4096
 transform = Transform3D(1, 0, 0, 0, 0.968912, -0.247404, 0, 0.247404, 0.968912, 0, 0.28, -3.2)
 
 [node name="RampMesh" type="MeshInstance3D" parent="PanelAccessRamp"]
@@ -234,6 +236,7 @@ shape = SubResource("BoxShape3D_opening_camera_occlusion")
 
 [node name="Runner" parent="." instance=ExtResource("3_runner")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 10.0)
+collision_mask = 4097
 
 [node name="ChinatownCamera3D" type="Camera3D" parent="."]
 transform = Transform3D(0.707107, -0.598, 0.377, 0, 0.533, 0.846, -0.707107, -0.598, 0.377, 12, 18, 12)
