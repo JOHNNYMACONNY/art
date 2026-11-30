@@ -248,8 +248,6 @@ func _physics_process(delta: float) -> void:
 
 	# Grounding expires after a short coyote window; jumping is only legal
 	# while grounded (or immediately after running off a ledge).
-	if is_on_floor() and velocity.y <= 0.0:
-		_traversal_consumed = false
 	_ground_coyote = GROUND_COYOTE_SECONDS if is_on_floor() else maxf(0.0, _ground_coyote - delta)
 
 	# Touch joystick has authority while active; otherwise accept physical/logical desktop keys.
@@ -350,6 +348,11 @@ func _physics_process(delta: float) -> void:
 	else:
 		velocity.y = maxf(velocity.y - gravity_strength * delta, -35.0)
 	move_and_slide()
+	# Only a fresh physical slide proves landing. move_and_collide during
+	# vault/mantle does not refresh the old floor flag, so clearing this
+	# latch before move_and_slide could allow a midair second jump.
+	if is_on_floor() and velocity.y <= 0.0:
+		_traversal_consumed = false
 
 # One contextual input: low obstruction = quick vault; reachable tall ledge
 # = deliberate mantle; empty space = normal gravity-driven jump.
