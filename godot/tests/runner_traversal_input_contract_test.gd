@@ -66,6 +66,20 @@ func _run() -> void:
 		await _fail("Traversal must not interrupt tuner/peel interaction", scene)
 		return
 	ui.close_interaction_overlay()
+	var surveyed_ui := ui as GearsSurveyedRouteTouchControls
+	if surveyed_ui == null:
+		await _fail("Playable scene is not wired to surveyed route UI", scene)
+		return
+	surveyed_ui.set_map_modal_active(true)
+	if surveyed_ui.traversal_button.visible:
+		await _fail("Jump touch control remains active over open map", scene)
+		return
+	surveyed_ui._input(_key(KEY_SPACE))
+	surveyed_ui._on_traversal_button_clicked()
+	if traversals[0] != 2:
+		await _fail("Open map leaked foot Space or touch jump", scene)
+		return
+	surveyed_ui.set_map_modal_active(false)
 	ui.set_mode(TouchControlsUI.UIMode.VEHICLE_DRIVING)
 	if ui.traversal_button.visible:
 		await _fail("Foot traversal button leaked into vehicle driving", scene)
