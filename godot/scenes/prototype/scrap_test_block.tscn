@@ -77,10 +77,10 @@ size = Vector3(6, 0.5, 4)
 size = Vector3(6, 0.5, 4)
 
 [sub_resource type="BoxMesh" id="BoxMesh_panel_access_ramp"]
-size = Vector3(4.0, 0.14, 2.5)
+size = Vector3(4.0, 0.14, 3.0)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_panel_access_ramp"]
-size = Vector3(4.0, 0.14, 2.5)
+size = Vector3(4.0, 0.14, 3.0)
 
 [sub_resource type="BoxMesh" id="BoxMesh_conduit"]
 size = Vector3(0.15, 0.1, 4.0)
@@ -178,7 +178,7 @@ surface_material_override/0 = SubResource("StandardMaterial3D_scrap")
 shape = SubResource("BoxShape3D_step")
 
 [node name="PanelAccessRamp" type="StaticBody3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 0.95779, 0.28747, 0, -0.28747, 0.95779, 0, 0.28, -3.3)
+transform = Transform3D(1, 0, 0, 0, 0.968912, 0.247404, 0, -0.247404, 0.968912, 0, 0.28, -3.2)
 
 [node name="RampMesh" type="MeshInstance3D" parent="PanelAccessRamp"]
 mesh = SubResource("BoxMesh_panel_access_ramp")
