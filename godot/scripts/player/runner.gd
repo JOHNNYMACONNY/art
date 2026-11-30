@@ -22,6 +22,7 @@ const TRAVERSE_PROBE_DISTANCE := 1.15
 const TRAVERSE_LANDING_DISTANCE := 1.35
 
 var _ground_coyote: float = 0.0
+var _traversal_consumed: bool = false
 var _traverse_stage: int = TRAVERSE_NONE
 var _traverse_target: Vector3 = Vector3.ZERO
 var _traverse_kind: String = ""
@@ -247,6 +248,8 @@ func _physics_process(delta: float) -> void:
 
 	# Grounding expires after a short coyote window; jumping is only legal
 	# while grounded (or immediately after running off a ledge).
+	if is_on_floor() and velocity.y <= 0.0:
+		_traversal_consumed = false
 	_ground_coyote = GROUND_COYOTE_SECONDS if is_on_floor() else maxf(0.0, _ground_coyote - delta)
 
 	# Touch joystick has authority while active; otherwise accept physical/logical desktop keys.
@@ -353,7 +356,7 @@ func _physics_process(delta: float) -> void:
 # All traversal actions require grounded state, collision checks and an
 # unmounted, unlocked player. Striking stays on J.
 func request_traversal_action() -> bool:
-	if is_mounted or is_input_locked or is_striking or _traverse_stage != TRAVERSE_NONE:
+	if is_mounted or is_input_locked or is_striking or _traverse_stage != TRAVERSE_NONE or _traversal_consumed:
 		return false
 	if not is_on_floor() and _ground_coyote <= 0.0:
 		return false
@@ -362,11 +365,13 @@ func request_traversal_action() -> bool:
 		_traverse_target = ledge["target"] as Vector3
 		_traverse_kind = str(ledge["kind"])
 		_traverse_stage = TRAVERSE_RISE
+		_traversal_consumed = true
 		_ground_coyote = 0.0
 		velocity = Vector3.ZERO
 		traversal_started.emit(_traverse_kind)
 		return true
 	velocity.y = jump_speed
+	_traversal_consumed = true
 	_ground_coyote = 0.0
 	traversal_started.emit("jump")
 	return true
