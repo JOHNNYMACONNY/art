@@ -166,6 +166,16 @@ jobs:
             --path "$WEB_PROJECT" \
             --script res://tests/mission_tuner_spoof_guidance_214_test.gd
 
+      - name: Verify real runner traversal into the raised core deck (#214)
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$GODOT_BIN" \
+            --headless \
+            --rendering-method gl_compatibility \
+            --path "$WEB_PROJECT" \
+            --script res://tests/mission_core_panel_walkway_214_test.gd
+
       - name: Verify grounded runner jump, vault, mantle and occupancy gates
         shell: bash
         run: |
