@@ -18,6 +18,7 @@ func set_map_modal_active(active: bool) -> void:
 		action_button.disabled = true if active else _action_disabled_before_map
 	_refresh_tool_action_button()
 	_refresh_weapon_action_button()
+	_refresh_traversal_button()
 
 func is_map_modal_active() -> bool:
 	return _map_modal_active
@@ -36,6 +37,17 @@ func _on_action_button_clicked() -> void:
 	if _map_modal_active:
 		return
 	super._on_action_button_clicked()
+
+func _refresh_traversal_button() -> void:
+	super._refresh_traversal_button()
+	if _map_modal_active and traversal_button != null:
+		traversal_button.visible = false
+		traversal_button.disabled = true
+
+func _on_traversal_button_clicked() -> void:
+	if _map_modal_active:
+		return
+	super._on_traversal_button_clicked()
 
 func _tool_action_can_emit() -> bool:
 	return not _map_modal_active and super._tool_action_can_emit()
@@ -56,7 +68,7 @@ func _input(event: InputEvent) -> void:
 				if get_viewport():
 					get_viewport().set_input_as_handled()
 			return
-		if _map_modal_active and key_ev.pressed and (_is_key(key_ev, KEY_E) or _is_key(key_ev, KEY_F)):
+		if _map_modal_active and key_ev.pressed and (_is_key(key_ev, KEY_E) or _is_key(key_ev, KEY_F) or _is_key(key_ev, KEY_SPACE)):
 			if get_viewport():
 				get_viewport().set_input_as_handled()
 			return
