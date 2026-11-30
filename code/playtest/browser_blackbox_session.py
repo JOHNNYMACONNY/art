@@ -73,11 +73,46 @@ def visually_inspect_action_label(screenshot: Path) -> dict:
     # [E] PEEL PANEL glyph spans ~114 px / 690 green pixels; the bike
     # spans ~97 px / 647 pixels. Neither hint proves the in-game action.
     hint = "other_or_unhighlighted"
-    if 88 <= width <= 107 and 450 <= count <= 730:
+    # Real captured [E] RIDE BIKE is 97 px / ~645 green pixels.
+    # [E] INTERCEPT was 106 px / 685 pixels: the former broad 88..107
+    # threshold misclassified it as a bike, so the probe pressed E on
+    # a different target and then drove before it ever mounted anything.
+    if 93 <= width <= 101 and 570 <= count <= 710:
         hint = "possible_courier_action"
+    elif 103 <= width <= 108 and 615 <= count <= 740:
+        hint = "possible_intercept_action"
     elif 108 <= width <= 120 and 570 <= count <= 800:
         hint = "possible_core_panel_action"
     return {"hint": hint, "green_pixels": count, "glyph_band_width": width}
+
+
+def visually_inspect_mount_hud(screenshot: Path) -> dict:
+    """Conservative visible top-right HUD geometry; never read Godot state.
+
+    Verified real 960x540 browser screenshots show [M] MAP text occupying
+    x=850..920 (~300 light pixels), while [DISMOUNT] occupies x=818..920
+    (~464 light pixels). This is a candidate only, not proof of occupancy.
+    """
+    with Image.open(screenshot) as original:
+        image = original.convert("RGB")
+        if image.size != (960, 540):
+            return {"hint": "unknown", "reason": "unexpected_capture_resolution"}
+        lit = []
+        for y in range(36, 68):
+            for x in range(802, 945):
+                r, g, b = image.getpixel((x, y))
+                if min(r, g, b) > 135 and max(r, g, b) - min(r, g, b) < 45:
+                    lit.append((x, y))
+    if not lit:
+        return {"hint": "unknown", "bright_pixels": 0}
+    width = max(x for x, _ in lit) - min(x for x, _ in lit) + 1
+    count = len(lit)
+    hint = "unknown"
+    if 90 <= width <= 116 and 370 <= count <= 610:
+        hint = "possible_mounted"
+    elif 60 <= width <= 80 and 210 <= count <= 365:
+        hint = "possible_on_foot"
+    return {"hint": hint, "bright_pixels": count, "glyph_band_width": width}
 
 
 def main() -> int:
@@ -271,18 +306,25 @@ def main() -> int:
 
             eleventh = output / "11_bike_close_action.png"
             page.screenshot(path=str(eleventh))
-            if candidate:
+            mounted_hint = visually_inspect_mount_hud(eleventh)
+            evidence["visual_mount_hints"] = [{"frame": eleventh.name, **mounted_hint}]
+            visually_mounted = candidate and mounted_hint["hint"] == "possible_mounted"
+            evidence["courier_mount_visual_candidate"] = visually_mounted
+            if visually_mounted:
                 page.keyboard.down("w")
                 page.wait_for_timeout(1400)
                 page.keyboard.up("w")
                 page.wait_for_timeout(550)
-                evidence["steps"].append("hold real W after candidate mount action")
+                evidence["steps"].append("hold real W only after visible [DISMOUNT] HUD candidate")
+            else:
+                evidence["steps"].append("no mounted HUD candidate: suppress driving and tuner attempt")
             twelfth = output / "12_post_close_action_drive.png"
             page.screenshot(path=str(twelfth))
 
             evidence["bike_mount_verification"] = (
                 "REQUIRES_VISUAL_INSPECTION_OF_11_AND_12"
-                if candidate else "BLOCKED_NO_COURIER_PROMPT_CANDIDATE"
+                if visually_mounted else
+                ("BLOCKED_MOUNT_HUD_NOT_VISIBLE" if candidate else "BLOCKED_NO_COURIER_PROMPT_CANDIDATE")
             )
             evidence["mission_outcome_verification"] = "UNVERIFIED"
             evidence["frame_change"] = {
@@ -295,12 +337,12 @@ def main() -> int:
                 "candidate_action_to_followup": frame_change(eleventh, twelfth),
             }
 
-            if candidate:
+            if visually_mounted:
                 # No state setters: real Space/E, on-foot movement and mouse.
                 # This attempt is captured but must not be called a success
                 # without inspection of the actual tuner and mission HUD.
                 page.keyboard.down("Space")
-                page.wait_for_timeout(1250)
+                page.wait_for_timeout(2500)
                 page.keyboard.up("Space")
                 page.wait_for_timeout(350)
                 thirteenth = output / "13_brake_for_tuner.png"
@@ -310,6 +352,25 @@ def main() -> int:
                 page.wait_for_timeout(800)
                 fourteenth = output / "14_tuner_dismount_attempt.png"
                 page.screenshot(path=str(fourteenth))
+                after_dismount = visually_inspect_mount_hud(fourteenth)
+                evidence["visual_mount_hints"].append({"frame": fourteenth.name, **after_dismount})
+                # Do not accidentally drive the bike toward the mast or issue
+                # another E that might remount it after a successful dismount.
+                if after_dismount["hint"] == "possible_mounted":
+                    page.keyboard.down("Space")
+                    page.wait_for_timeout(1700)
+                    page.keyboard.up("Space")
+                    page.wait_for_timeout(450)
+                    page.keyboard.press("e")
+                    page.wait_for_timeout(750)
+                    dismount_retry = output / "14a_dismount_recheck.png"
+                    page.screenshot(path=str(dismount_retry))
+                    after_dismount = visually_inspect_mount_hud(dismount_retry)
+                    evidence["visual_mount_hints"].append({"frame": dismount_retry.name, **after_dismount})
+                if after_dismount["hint"] != "possible_on_foot":
+                    evidence["steps"].append("dismount not visually verified: no on-foot tuner gesture claim")
+                else:
+                    evidence["steps"].append("visible on-foot HUD after real E dismount")
 
                 page.keyboard.down("w")
                 page.keyboard.down("d")
@@ -339,7 +400,11 @@ def main() -> int:
                 evidence["steps"].append(
                     "real Space/E, W+D and mouse-drag tuner attempt; outcome to inspect"
                 )
-                evidence["tuner_spoof_verification"] = "REQUIRES_VISUAL_INSPECTION_OF_13_TO_17"
+                evidence["tuner_spoof_verification"] = (
+                    "REQUIRES_VISUAL_INSPECTION_OF_13_TO_17"
+                    if after_dismount["hint"] == "possible_on_foot"
+                    else "UNVERIFIED_NO_ON_FOOT_HUD"
+                )
                 evidence["frame_change"].update({
                     "brake_to_dismount": frame_change(thirteenth, fourteenth),
                     "dismount_to_tuner_approach": frame_change(fourteenth, fourteenth_b),
