@@ -83,6 +83,10 @@ def visually_inspect_action_label(screenshot: Path) -> dict:
         hint = "possible_intercept_action"
     elif 108 <= width <= 120 and 570 <= count <= 800:
         hint = "possible_core_panel_action"
+    elif 122 <= width <= 131 and 730 <= count <= 815:
+        # TUNE SIGNAL and DRIVE COUPE may overlap: the separate cyan
+        # phase/range cue must corroborate before any E is pressed.
+        hint = "possible_long_action"
     return {"hint": hint, "green_pixels": count, "glyph_band_width": width}
 
 
@@ -113,6 +117,32 @@ def visually_inspect_mount_hud(screenshot: Path) -> dict:
     elif 60 <= width <= 80 and 210 <= count <= 365:
         hint = "possible_on_foot"
     return {"hint": hint, "bright_pixels": count, "glyph_band_width": width}
+
+
+def visually_inspect_tuner_wayfinding(screenshot: Path) -> dict:
+    """Recognize the near-terminal CYAN HUD shape, not text or game state.
+
+    Real 960x540 screenshots at 4m display MOVE CLOSER ending x332
+    (~1002 cyan pixels); at a genuinely eligible 2m, SEEK [E] TUNE
+    SIGNAL ends x319 (~932 pixels). Other layouts remain unclassified.
+    """
+    with Image.open(screenshot) as original:
+        image = original.convert("RGB")
+        if image.size != (960, 540):
+            return {"hint": "unknown", "reason": "unexpected_capture_resolution"}
+        lit = []
+        for y in range(96, 115):
+            for x in range(36, 410):
+                r, g, b = image.getpixel((x, y))
+                if b > 95 and b > r * 1.3 and g > r * 1.3 and abs(g - b) < 100:
+                    lit.append(x)
+    if not lit:
+        return {"hint": "unknown", "cyan_pixels": 0}
+    rightmost = max(lit)
+    hint = "possible_ready_tuner_wayfinding" if (
+        311 <= rightmost <= 324 and 850 <= len(lit) <= 1030
+    ) else "other_or_unhighlighted"
+    return {"hint": hint, "cyan_pixels": len(lit), "cyan_rightmost": rightmost}
 
 
 def main() -> int:
@@ -382,126 +412,170 @@ def main() -> int:
                     fourteenth_b = output / "14b_walk_to_tuner.png"
                     page.screenshot(path=str(fourteenth_b))
     
-                    page.keyboard.press("e")
-                    page.wait_for_timeout(750)
-                    fifteenth = output / "15_tuner_interact_attempt.png"
+                    # Do not press E blindly at the 5m mission-arrival radius.
+                    # Main's real Web frames show an actionable 2m SEEK [E]
+                    # TUNE SIGNAL after two short forward moves. DRIVE COUPE
+                    # can have nearly identical prompt geometry, so require
+                    # the highlighted action AND the cyan ready-to-tune cue.
+                    tuner_candidate = False
+                    evidence["tuner_wayfinding_probes"] = []
+                    for index, (keys, duration_ms) in enumerate([
+                        (("w",), 210), (("w",), 210),
+                        (("w",), 210), (("w",), 210),
+                        (("w", "a"), 170), (("w", "d"), 170),
+                    ], 1):
+                        for key in keys:
+                            page.keyboard.down(key)
+                        page.wait_for_timeout(duration_ms)
+                        for key in reversed(keys):
+                            page.keyboard.up(key)
+                        page.wait_for_timeout(250)
+                        probe = output / f"14c_tuner_approach_{index:02d}.png"
+                        page.screenshot(path=str(probe))
+                        glyph = visually_inspect_action_label(probe)
+                        cue = visually_inspect_tuner_wayfinding(probe)
+                        evidence["tuner_wayfinding_probes"].append({
+                            "frame": probe.name, "keyboard": "+".join(keys),
+                            "glyph": glyph, "cue": cue,
+                        })
+                        is_long_highlighted_action = (
+                            122 <= glyph.get("glyph_band_width", 0) <= 131
+                            and 730 <= glyph.get("green_pixels", 0) <= 815
+                        )
+                        if is_long_highlighted_action and cue["hint"] == "possible_ready_tuner_wayfinding":
+                            tuner_candidate = True
+                            evidence["steps"].append(
+                                "visible near-tuner cue plus highlighted long E action after real movement"
+                            )
+                            break
+                    evidence["tuner_prompt_visual_candidate"] = tuner_candidate
+                    evidence["tuner_candidate_is_authoritative"] = False
+                    if not tuner_candidate:
+                        evidence["steps"].append("NO ACTIONABLE TUNER CANDIDATE: do not press blind E")
+                        evidence["tuner_spoof_verification"] = "NOT_ATTEMPTED_NO_TUNER_PROMPT_CANDIDATE"
+                        evidence["core_extraction_verification"] = "NOT_ATTEMPTED_NO_TUNER_PROMPT_CANDIDATE"
+                        evidence["pursuit_verification"] = "NOT_ATTEMPTED_NO_TUNER_PROMPT_CANDIDATE"
+                    else:
+                        page.keyboard.press("e")
+                        page.wait_for_timeout(750)
+                        fifteenth = output / "15_tuner_interact_attempt.png"
                     page.screenshot(path=str(fifteenth))
     
-                    page.mouse.move(300, 280)
-                    page.mouse.down()
-                    page.mouse.move(620, 280, steps=48)
-                    page.wait_for_timeout(850)
-                    sixteenth = output / "16_tuner_drag_held.png"
-                    page.screenshot(path=str(sixteenth))
-                    page.mouse.up()
-                    page.wait_for_timeout(600)
-                    seventeenth = output / "17_after_tuner_drag.png"
-                    page.screenshot(path=str(seventeenth))
-    
-                    evidence["steps"].append(
-                        "real Space/E, W+D and mouse-drag tuner attempt; outcome to inspect"
-                    )
-                    evidence["tuner_spoof_verification"] = (
-                        "REQUIRES_VISUAL_INSPECTION_OF_13_TO_17"
-                        if after_dismount["hint"] == "possible_on_foot"
-                        else "UNVERIFIED_NO_ON_FOOT_HUD"
-                    )
-                    evidence["frame_change"].update({
-                        "brake_to_dismount": frame_change(thirteenth, fourteenth),
-                        "dismount_to_tuner_approach": frame_change(fourteenth, fourteenth_b),
-                        "approach_to_tuner_interaction": frame_change(fourteenth_b, fifteenth),
-                        "tuner_interaction_to_drag": frame_change(fifteenth, sixteenth),
-                        "tuner_drag_to_release": frame_change(sixteenth, seventeenth),
-                    })
-    
-                    # Follow the actual rendered [E] PEEL PANEL action, not a
-                    # presumed successful mission state. The game owns every
-                    # gesture, core extraction and pursuit transition.
-                    panel_hint = visually_inspect_action_label(seventeenth)
-                    evidence["visual_action_hints"].append({
-                        "frame": seventeenth.name, **panel_hint
-                    })
-                    panel_candidate = panel_hint["hint"] == "possible_core_panel_action"
-                    evidence["panel_wayfinding_probes"] = []
-                    if not panel_candidate:
-                        # Real Chromium source fb302e28 shows CORE PANEL //
-                        # 7m // AHEAD on tuner lock. The former S+A first step
-                        # increased the displayed distance to 8m and diverted
-                        # toward the rover. Probe short forward steps first;
-                        # adjust laterally only if the real [E] panel prompt
-                        # has not appeared. No destination coordinates or
-                        # Godot state are read by this browser-only route.
-                        for index, (keys, duration_ms) in enumerate([
-                            (("w",), 210), (("w",), 210),
-                            (("w",), 210), (("w",), 210),
-                            (("w",), 210), (("w",), 210),
-                            (("w",), 210), (("w",), 210),
-                            (("w", "a"), 180), (("w", "d"), 180),
-                            (("a",), 170), (("d",), 170),
-                            (("w",), 210), (("s",), 170),
-                        ], 1):
-                            for key in keys:
-                                page.keyboard.down(key)
-                            page.wait_for_timeout(duration_ms)
-                            for key in reversed(keys):
-                                page.keyboard.up(key)
-                            page.wait_for_timeout(280)
-                            approach = output / f"17b_panel_approach_{index:02d}.png"
-                            page.screenshot(path=str(approach))
-                            hint = visually_inspect_action_label(approach)
-                            evidence["panel_wayfinding_probes"].append({
-                                "frame": approach.name, "keyboard": "+".join(keys),
-                                **hint
-                            })
-                            if hint["hint"] == "possible_core_panel_action":
-                                panel_candidate = True
-                                break
-                    evidence["core_panel_prompt_visual_candidate"] = panel_candidate
-                    evidence["core_panel_candidate_is_authoritative"] = False
-                    if panel_candidate:
-                        page.keyboard.press("e")
-                        page.wait_for_timeout(550)
-                        eighteenth = output / "18_panel_peel_prompt_attempt.png"
-                        page.screenshot(path=str(eighteenth))
-                        evidence["steps"].append("press real E on visually likely [E] PEEL PANEL")
-    
-                        # The retained gesture requires a downward peel, not the
-                        # horizontal tuner drag. A real mouse press, move, and
-                        # release must produce the exposed-core UI on its own.
-                        page.mouse.move(410, 190)
+                        page.mouse.move(300, 280)
                         page.mouse.down()
-                        page.mouse.move(410, 420, steps=42)
-                        page.wait_for_timeout(450)
-                        nineteenth = output / "19_panel_peel_drag_held.png"
-                        page.screenshot(path=str(nineteenth))
+                        page.mouse.move(620, 280, steps=48)
+                        page.wait_for_timeout(850)
+                        sixteenth = output / "16_tuner_drag_held.png"
+                        page.screenshot(path=str(sixteenth))
                         page.mouse.up()
-                        page.wait_for_timeout(300)
-                        nineteenth_b = output / "19b_panel_peel_released.png"
-                        page.screenshot(path=str(nineteenth_b))
-                        evidence["steps"].append("real left-mouse drag downward 230px and release; screenshot exposure")
+                        page.wait_for_timeout(600)
+                        seventeenth = output / "17_after_tuner_drag.png"
+                        page.screenshot(path=str(seventeenth))
     
-                        # [E] is the documented core-tap binding while the
-                        # EXPOSE_CORE overlay is visible. Capture the result
-                        # without calling any Godot state getter or setter.
-                        page.keyboard.press("e")
-                        page.wait_for_timeout(1000)
-                        twentieth = output / "20_core_extraction_attempt.png"
-                        page.screenshot(path=str(twentieth))
-                        page.wait_for_timeout(5200)
-                        twenty_first = output / "21_pursuit_after_core_attempt.png"
-                        page.screenshot(path=str(twenty_first))
-                        evidence["steps"].append("press real E to tap exposed core; observe 5.2 seconds for echo/pursuit")
-                        evidence["core_extraction_verification"] = "REQUIRES_VISUAL_AND_CONSOLE_INSPECTION_OF_18_TO_21"
-                        evidence["pursuit_verification"] = "REQUIRES_VISUAL_AND_CONSOLE_INSPECTION_OF_20_TO_21"
+                        evidence["steps"].append(
+                            "real Space/E, W+D and mouse-drag tuner attempt; outcome to inspect"
+                        )
+                        evidence["tuner_spoof_verification"] = (
+                            "REQUIRES_VISUAL_INSPECTION_OF_13_TO_17"
+                            if after_dismount["hint"] == "possible_on_foot"
+                            else "UNVERIFIED_NO_ON_FOOT_HUD"
+                        )
                         evidence["frame_change"].update({
-                            "panel_prompt_to_peel_start": frame_change(seventeenth, eighteenth),
-                            "peel_start_to_drag": frame_change(eighteenth, nineteenth),
-                            "peel_release_to_core_attempt": frame_change(nineteenth_b, twentieth),
-                            "core_attempt_to_pursuit_observation": frame_change(twentieth, twenty_first),
+                            "brake_to_dismount": frame_change(thirteenth, fourteenth),
+                            "dismount_to_tuner_approach": frame_change(fourteenth, fourteenth_b),
+                            "approach_to_tuner_interaction": frame_change(fourteenth_b, fifteenth),
+                            "tuner_interaction_to_drag": frame_change(fifteenth, sixteenth),
+                            "tuner_drag_to_release": frame_change(sixteenth, seventeenth),
                         })
-                    else:
-                        evidence["core_extraction_verification"] = "NOT_ATTEMPTED_NO_PANEL_ACTION_CANDIDATE"
-                        evidence["pursuit_verification"] = "NOT_ATTEMPTED_NO_PANEL_ACTION_CANDIDATE"
+    
+                        # Follow the actual rendered [E] PEEL PANEL action, not a
+                        # presumed successful mission state. The game owns every
+                        # gesture, core extraction and pursuit transition.
+                        panel_hint = visually_inspect_action_label(seventeenth)
+                        evidence["visual_action_hints"].append({
+                            "frame": seventeenth.name, **panel_hint
+                        })
+                        panel_candidate = panel_hint["hint"] == "possible_core_panel_action"
+                        evidence["panel_wayfinding_probes"] = []
+                        if not panel_candidate:
+                            # Real Chromium source fb302e28 shows CORE PANEL //
+                            # 7m // AHEAD on tuner lock. The former S+A first step
+                            # increased the displayed distance to 8m and diverted
+                            # toward the rover. Probe short forward steps first;
+                            # adjust laterally only if the real [E] panel prompt
+                            # has not appeared. No destination coordinates or
+                            # Godot state are read by this browser-only route.
+                            for index, (keys, duration_ms) in enumerate([
+                                (("w",), 210), (("w",), 210),
+                                (("w",), 210), (("w",), 210),
+                                (("w",), 210), (("w",), 210),
+                                (("w",), 210), (("w",), 210),
+                                (("w", "a"), 180), (("w", "d"), 180),
+                                (("a",), 170), (("d",), 170),
+                                (("w",), 210), (("s",), 170),
+                            ], 1):
+                                for key in keys:
+                                    page.keyboard.down(key)
+                                page.wait_for_timeout(duration_ms)
+                                for key in reversed(keys):
+                                    page.keyboard.up(key)
+                                page.wait_for_timeout(280)
+                                approach = output / f"17b_panel_approach_{index:02d}.png"
+                                page.screenshot(path=str(approach))
+                                hint = visually_inspect_action_label(approach)
+                                evidence["panel_wayfinding_probes"].append({
+                                    "frame": approach.name, "keyboard": "+".join(keys),
+                                    **hint
+                                })
+                                if hint["hint"] == "possible_core_panel_action":
+                                    panel_candidate = True
+                                    break
+                        evidence["core_panel_prompt_visual_candidate"] = panel_candidate
+                        evidence["core_panel_candidate_is_authoritative"] = False
+                        if panel_candidate:
+                            page.keyboard.press("e")
+                            page.wait_for_timeout(550)
+                            eighteenth = output / "18_panel_peel_prompt_attempt.png"
+                            page.screenshot(path=str(eighteenth))
+                            evidence["steps"].append("press real E on visually likely [E] PEEL PANEL")
+    
+                            # The retained gesture requires a downward peel, not the
+                            # horizontal tuner drag. A real mouse press, move, and
+                            # release must produce the exposed-core UI on its own.
+                            page.mouse.move(410, 190)
+                            page.mouse.down()
+                            page.mouse.move(410, 420, steps=42)
+                            page.wait_for_timeout(450)
+                            nineteenth = output / "19_panel_peel_drag_held.png"
+                            page.screenshot(path=str(nineteenth))
+                            page.mouse.up()
+                            page.wait_for_timeout(300)
+                            nineteenth_b = output / "19b_panel_peel_released.png"
+                            page.screenshot(path=str(nineteenth_b))
+                            evidence["steps"].append("real left-mouse drag downward 230px and release; screenshot exposure")
+    
+                            # [E] is the documented core-tap binding while the
+                            # EXPOSE_CORE overlay is visible. Capture the result
+                            # without calling any Godot state getter or setter.
+                            page.keyboard.press("e")
+                            page.wait_for_timeout(1000)
+                            twentieth = output / "20_core_extraction_attempt.png"
+                            page.screenshot(path=str(twentieth))
+                            page.wait_for_timeout(5200)
+                            twenty_first = output / "21_pursuit_after_core_attempt.png"
+                            page.screenshot(path=str(twenty_first))
+                            evidence["steps"].append("press real E to tap exposed core; observe 5.2 seconds for echo/pursuit")
+                            evidence["core_extraction_verification"] = "REQUIRES_VISUAL_AND_CONSOLE_INSPECTION_OF_18_TO_21"
+                            evidence["pursuit_verification"] = "REQUIRES_VISUAL_AND_CONSOLE_INSPECTION_OF_20_TO_21"
+                            evidence["frame_change"].update({
+                                "panel_prompt_to_peel_start": frame_change(seventeenth, eighteenth),
+                                "peel_start_to_drag": frame_change(eighteenth, nineteenth),
+                                "peel_release_to_core_attempt": frame_change(nineteenth_b, twentieth),
+                                "core_attempt_to_pursuit_observation": frame_change(twentieth, twenty_first),
+                            })
+                        else:
+                            evidence["core_extraction_verification"] = "NOT_ATTEMPTED_NO_PANEL_ACTION_CANDIDATE"
+                            evidence["pursuit_verification"] = "NOT_ATTEMPTED_NO_PANEL_ACTION_CANDIDATE"
                 else:
                     evidence["tuner_spoof_verification"] = "NOT_ATTEMPTED_NO_ON_FOOT_HUD"
                     evidence["core_extraction_verification"] = "NOT_ATTEMPTED_NO_ON_FOOT_HUD"
