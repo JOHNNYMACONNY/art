@@ -459,7 +459,7 @@ def main() -> int:
                         page.keyboard.press("e")
                         page.wait_for_timeout(750)
                         fifteenth = output / "15_tuner_interact_attempt.png"
-                    page.screenshot(path=str(fifteenth))
+                        page.screenshot(path=str(fifteenth))
     
                         page.mouse.move(300, 280)
                         page.mouse.down()
