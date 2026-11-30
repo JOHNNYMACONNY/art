@@ -41,6 +41,15 @@ func _run() -> void:
         await _fail("Core deck access ramp has no enabled physical collision", game)
         return
 
+    # Godot scene Transform3D serializes basis rows. The front lip must
+    # dip below floor, while the back overlaps the half-meter platform.
+    # Otherwise a capsule collides with an uphill wall before traversal.
+    var ramp_front: Vector3 = ramp.to_global(Vector3(0.0, 0.07, 1.5))
+    var ramp_rear: Vector3 = ramp.to_global(Vector3(0.0, 0.07, -1.5))
+    if ramp_front.y > 0.03 or ramp_rear.y < 0.55:
+        await _fail("Access ramp slopes wrong way or has a high entry lip, front=%s rear=%s" % [ramp_front, ramp_rear], game)
+        return
+
     # Isolate the physical east/west camera projection while retaining the
     # real PlayerRunner movement/acceleration, ground and obstacle collisions.
     camera.set_process(false)
