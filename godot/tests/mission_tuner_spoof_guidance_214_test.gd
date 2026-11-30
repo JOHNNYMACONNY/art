@@ -94,13 +94,21 @@ func _run() -> void:
 	# mission bike, not silently divert the player into salvage interception.
 	var crawler: UtilityCrawler = game.get("utility_crawler") as UtilityCrawler
 	var crawler_area: InteractableBase = crawler.get_node_or_null("UtilityCrawlerInteractable") as InteractableBase if crawler != null else null
-	if crawler_area == null or adapter.call("get_mission_priority_interactable") != mount:
-		await _fail("Opening bike is not the mission's eligible interaction focus", game)
+	if crawler_area == null:
+		await _fail("Opening rover interaction fixture is missing", game)
+		return
+	# At spawn the bike is too far away: the mission must not grant a
+	# priority boost from a stale proximity flag.
+	if adapter.call("get_mission_priority_interactable") == mount:
+		await _fail("Out-of-range opening bike incorrectly gets action focus", game)
 		return
 	var crawler_origin: Vector3 = crawler.global_position
 	crawler.global_position = bike.global_position + Vector3(0.0, 0.0, 0.6)
 	var near_bike: Vector3 = bike.global_position + Vector3(0.0, 0.0, 0.5)
 	var opening_prompt: String = _select_at(game, runner, near_bike)
+	if adapter.call("get_mission_priority_interactable") != mount:
+		await _fail("In-range courier bike is not the mission's interaction focus", game)
+		return
 	if not mount.can_interact(near_bike) or not crawler_area.can_interact(near_bike):
 		await _fail("Courier-versus-crawler opening overlap fixture was not eligible", game)
 		return
