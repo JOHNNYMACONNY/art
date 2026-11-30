@@ -212,6 +212,18 @@ def main() -> int:
             if page.evaluate("document.getElementById('canvas').width") < 200:
                 raise RuntimeError("Godot canvas width too small")
 
+            # Separate real-input on-foot Space check on the throwaway diagnostic
+            # run. A fresh Web page reload still resets the courier route later.
+            # This records visible behavior, not a Godot state assertion.
+            page.keyboard.press("Space")
+            page.wait_for_timeout(210)
+            jump_frame = output / "01b_foot_space_traversal.png"
+            page.screenshot(path=str(jump_frame))
+            evidence["steps"].append("press real on-foot Space; capture airborne candidate")
+            evidence["jump_visual_verification"] = "REQUIRES_VISUAL_INSPECTION_OF_01_AND_01B"
+            evidence["jump_frame_change"] = frame_change(first, jump_frame)
+            page.wait_for_timeout(1100)
+
             page.keyboard.down("w")
             page.wait_for_timeout(1500)
             page.keyboard.up("w")
