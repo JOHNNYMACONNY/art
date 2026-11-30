@@ -40,6 +40,17 @@ func _run() -> void:
     if collision == null or collision.disabled:
         await _fail("Core deck access ramp has no enabled physical collision", game)
         return
+    # The walkway must remain traversable only by the on-foot runner;
+    # adding a new physical barrier to the courier/gate pursuit lane is
+    # a real canonical V4 regression, not an acceptable side effect.
+    if (ramp.collision_layer & runner.collision_mask) == 0:
+        await _fail("Runner mask does not collide with the new access ramp", game)
+        return
+    for vehicle in [game.get("courier_bike"), game.get("scrap_hauler"), game.get("muscle_coupe")]:
+        var moving_vehicle: CollisionObject3D = vehicle as CollisionObject3D
+        if moving_vehicle != null and (ramp.collision_layer & moving_vehicle.collision_mask) != 0:
+            await _fail("Access ramp incorrectly blocks vehicle escape lane: %s" % moving_vehicle.name, game)
+            return
 
     # Godot scene Transform3D serializes basis rows. The front lip must
     # dip below floor, while the back overlaps the half-meter platform.
