@@ -424,17 +424,21 @@ def main() -> int:
                     panel_candidate = panel_hint["hint"] == "possible_core_panel_action"
                     evidence["panel_wayfinding_probes"] = []
                     if not panel_candidate:
-                        # After tuner lock the core is down-left in the verified
-                        # rendered view. The former E prompt appeared outside the
-                        # 2.5m action radius. Approach in small screen-relative
-                        # steps, inspecting the actual [E] label after each.
-                        # Never press E based solely on destination distance.
+                        # Real Chromium source fb302e28 shows CORE PANEL //
+                        # 7m // AHEAD on tuner lock. The former S+A first step
+                        # increased the displayed distance to 8m and diverted
+                        # toward the rover. Probe short forward steps first;
+                        # adjust laterally only if the real [E] panel prompt
+                        # has not appeared. No destination coordinates or
+                        # Godot state are read by this browser-only route.
                         for index, (keys, duration_ms) in enumerate([
-                            (("s", "a"), 200), (("s", "a"), 200),
-                            (("s",), 170), (("a",), 170),
-                            (("s",), 170), (("d",), 180),
-                            (("w",), 170), (("d",), 170),
-                            (("s",), 170), (("a",), 170),
+                            (("w",), 210), (("w",), 210),
+                            (("w",), 210), (("w",), 210),
+                            (("w",), 210), (("w",), 210),
+                            (("w",), 210), (("w",), 210),
+                            (("w", "a"), 180), (("w", "d"), 180),
+                            (("a",), 170), (("d",), 170),
+                            (("w",), 210), (("s",), 170),
                         ], 1):
                             for key in keys:
                                 page.keyboard.down(key)
