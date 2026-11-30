@@ -264,6 +264,11 @@ func _update_core_panel_marker() -> void:
 func get_mission_priority_interactable() -> InteractableBase:
 	if not _bound or mission == null:
 		return null
+	# The rover can overlap the courier bike during the opening search.
+	# Prefer the authored objective only when mounting is actually eligible;
+	# the root target selector retains all range/power checks.
+	if mission.phase == MissionScript.Phase.GET_BIKE:
+		return _courier_bike.get("mount_interactable") as InteractableBase
 	if mission.phase == MissionScript.Phase.SPOOF_SIGNAL:
 		return _signal_tuner as InteractableBase
 	if mission.phase == MissionScript.Phase.EXTRACT_CORE:
