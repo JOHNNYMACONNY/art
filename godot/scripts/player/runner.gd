@@ -324,11 +324,15 @@ func _physics_process(delta: float) -> void:
 		if torso_node and not is_striking: torso_node.position.y = 1.15 + abs(sin(_anim_time * 2.0)) * 0.04
 		if head_node: head_node.position = Vector3(0, 1.48 + abs(sin(_anim_time * 2.0)) * 0.03, -0.06)
 
-		# Trigger footstep audio event periodically
-		_step_timer += delta * velocity.length()
-		if _step_timer > 3.0:
+		# Trigger recorded footstep audio only while physically grounded.
+		# Jump velocity is vertical and must never count as foot travel.
+		if is_on_floor():
+			_step_timer += delta * Vector2(velocity.x, velocity.z).length()
+			if _step_timer > 3.0:
+				_step_timer = 0.0
+				emit_signal("footstep_triggered")
+		else:
 			_step_timer = 0.0
-			emit_signal("footstep_triggered")
 	else:
 		var horizontal := Vector3(velocity.x, 0.0, velocity.z).move_toward(Vector3.ZERO, friction * delta)
 		velocity.x = horizontal.x
