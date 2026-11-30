@@ -566,6 +566,59 @@ def main() -> int:
                             page.screenshot(path=str(twenty_first))
                             evidence["steps"].append("press real E to tap exposed core; observe 5.2 seconds for echo/pursuit")
                             evidence["core_extraction_verification"] = "REQUIRES_VISUAL_AND_CONSOLE_INSPECTION_OF_18_TO_21"
+
+                            # Probe the first genuine chase outcome with actual
+                            # browser keyboard input. No Godot state calls, path
+                            # teleports, forced evasion, or forged mission event.
+                            # Start with camera-back (away from the panel yard),
+                            # then a short lateral route toward the known exit.
+                            evidence["pursuit_escape_input_probes"] = []
+                            for index, (keys, duration_ms) in enumerate([
+                                (("s",), 1050),
+                                (("s",), 900),
+                                (("s", "a"), 1350),
+                                (("s",), 2100),
+                                (("s",), 2000),
+                            ], 1):
+                                for key in keys:
+                                    page.keyboard.down(key)
+                                page.wait_for_timeout(duration_ms)
+                                for key in reversed(keys):
+                                    page.keyboard.up(key)
+                                page.wait_for_timeout(300)
+                                snapshot = output / f"22_escape_input_{index:02d}.png"
+                                page.screenshot(path=str(snapshot))
+                                evidence["pursuit_escape_input_probes"].append({
+                                    "frame": snapshot.name, "keys": "+".join(keys),
+                                    "duration_ms": duration_ms,
+                                    "action_hint": visually_inspect_action_label(snapshot),
+                                    "mount_hint": visually_inspect_mount_hud(snapshot),
+                                })
+                            page.wait_for_timeout(3600)
+                            outcome = output / "23_mission_outcome_observation.png"
+                            page.screenshot(path=str(outcome))
+                            evidence["steps"].append(
+                                "real on-foot S/S+A escape keys for 7.4s, then 3.6s of outcome observation"
+                            )
+                            observed_messages = [
+                                m.get("text", "") for m in evidence["messages"]
+                                if m.get("type") == "console_log"
+                            ]
+                            evidence["mission_outcome_log_candidates"] = [
+                                message for message in observed_messages if (
+                                    "TARGET INTERCEPTED" in message
+                                    or "Recovery complete. Transitioned to RETRY_READY" in message
+                                    or "Contact evaded" in message
+                                    or "De-escalation completed" in message
+                                    or "JOB COMPLETE" in message
+                                )
+                            ]
+                            if any("TARGET INTERCEPTED" in message for message in observed_messages):
+                                evidence["mission_outcome_verification"] = "INTERCEPTION_LOG_CANDIDATE_REQUIRES_HUD_INSPECTION"
+                            elif any("De-escalation completed" in message for message in observed_messages):
+                                evidence["mission_outcome_verification"] = "EVASION_LOG_CANDIDATE_REQUIRES_HUD_INSPECTION"
+                            else:
+                                evidence["mission_outcome_verification"] = "UNVERIFIED_NO_CLEAR_ESCAPE_OR_INTERCEPTION"
                             evidence["pursuit_verification"] = "REQUIRES_VISUAL_AND_CONSOLE_INSPECTION_OF_20_TO_21"
                             evidence["frame_change"].update({
                                 "panel_prompt_to_peel_start": frame_change(seventeenth, eighteenth),
