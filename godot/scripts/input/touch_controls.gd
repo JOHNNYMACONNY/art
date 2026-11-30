@@ -22,6 +22,7 @@ signal radio_toggle_pressed
 signal replay_pressed
 signal retry_chase_pressed
 signal strike_pressed
+signal traversal_pressed
 signal safe_area_updated(resolved_canvas_rect: Rect2)
 
 enum UIMode {
@@ -49,6 +50,7 @@ var _weapon_action_available: bool = false
 @onready var joystick_base: Control = _find_node_recursive("JoystickBase")
 @onready var joystick_handle: Control = _find_node_recursive("JoystickKnob")
 @onready var action_button: Button = _find_node_recursive("ActionButton")
+@onready var traversal_button: Button = _find_node_recursive("TraversalButton")
 @onready var tool_action_button: Button = _find_node_recursive("ToolActionButton")
 @onready var fire_button: Button = _find_node_recursive("FireButton")
 
@@ -349,6 +351,16 @@ func _on_fire_button_clicked() -> void:
 	if _weapon_action_can_emit():
 		weapon_action_pressed.emit()
 
+func _refresh_traversal_button() -> void:
+	if traversal_button != null:
+		var available := current_mode == UIMode.FOOT_TRAVERSAL and not is_interaction_input_locked()
+		traversal_button.visible = available
+		traversal_button.disabled = not available
+
+func _on_traversal_button_clicked() -> void:
+	if current_mode == UIMode.FOOT_TRAVERSAL and not is_interaction_input_locked():
+		traversal_pressed.emit()
+
 func _on_dismount_button_clicked() -> void:
 	dismount_pressed.emit()
 
@@ -424,6 +436,8 @@ func _ready() -> void:
 		
 	if action_button:
 		action_button.pressed.connect(_on_action_button_clicked)
+	if traversal_button:
+		traversal_button.pressed.connect(_on_traversal_button_clicked)
 	if tool_action_button:
 		tool_action_button.pressed.connect(_on_tool_action_button_clicked)
 	if fire_button:
@@ -442,6 +456,7 @@ func _ready() -> void:
 		retry_chase_button.pressed.connect(func(): retry_chase_pressed.emit())
 		
 	_apply_golden_slice_design_tokens()
+	_refresh_traversal_button()
 	set_mode(UIMode.FOOT_TRAVERSAL)
 	close_interaction_overlay()
 	hide_tension_hud()
@@ -529,6 +544,7 @@ func set_mode(mode: UIMode) -> void:
 		_emit_net_handbrake()
 	_refresh_tool_action_button()
 	_refresh_weapon_action_button()
+	_refresh_traversal_button()
 
 var _is_rejection_flashing: bool = false
 var _toast_timer_count: int = 0
@@ -626,6 +642,7 @@ func show_gesture_overlay(gesture_type: String) -> void:
 		gesture_panel.visible = true
 	_refresh_tool_action_button()
 	_refresh_weapon_action_button()
+	_refresh_traversal_button()
 	if core_tap_button: core_tap_button.visible = (gesture_type == "EXPOSE_CORE")
 	if gesture_hint_label:
 		match gesture_type:
@@ -651,6 +668,7 @@ func close_interaction_overlay() -> void:
 	_peel_accumulated_y = 0.0
 	_refresh_tool_action_button()
 	_refresh_weapon_action_button()
+	_refresh_traversal_button()
 
 func _is_key(event: InputEventKey, first: Key, second: Key = KEY_NONE) -> bool:
 	return (
@@ -765,8 +783,8 @@ func _input(event: InputEvent) -> void:
 			elif _is_key(key_ev, KEY_SPACE) and current_mode == UIMode.FOOT_TRAVERSAL:
 				if gesture_panel and gesture_panel.visible and _current_gesture_type == "EXPOSE_CORE":
 					core_tap_pressed.emit()
-				else:
-					strike_pressed.emit()
+				elif not is_interaction_input_locked():
+					traversal_pressed.emit()
 			elif _is_key(key_ev, KEY_R) and current_mode == UIMode.VEHICLE_DRIVING:
 				radio_toggle_pressed.emit()
 
