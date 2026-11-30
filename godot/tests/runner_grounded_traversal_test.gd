@@ -37,6 +37,17 @@ func _wait_grounded(runner: PlayerRunner, ticks: int = 140) -> bool:
 			return true
 	return false
 
+func _wait_traversal_settled(runner: PlayerRunner, ticks: int = 170) -> bool:
+	# move_and_collide carries the capsule during vault/mantle but does not
+	# refresh CharacterBody3D's is_on_floor flag until regular move_and_slide.
+	for i in range(ticks):
+		await physics_frame
+		if int(runner.get("_traverse_stage")) == 0:
+			await physics_frame
+			await physics_frame
+			return runner.is_on_floor()
+	return false
+
 func _run() -> void:
 	var packed: PackedScene = load(RUNNER) as PackedScene
 	if packed == null:
@@ -110,8 +121,8 @@ func _run() -> void:
 	if not crossed:
 		await _fail("Vault motion failed to physically cross crate, pos=%s" % runner.global_position, stage)
 		return
-	if not await _wait_grounded(runner):
-		await _fail("Vault did not settle onto crate", stage)
+	if not await _wait_traversal_settled(runner):
+		await _fail("Vault did not physically complete and settle onto crate", stage)
 		return
 
 	# Taller ledges use the deliberate mantle mode, within a hard cap.
@@ -136,8 +147,8 @@ func _run() -> void:
 	if not crossed:
 		await _fail("Mantle never crossed checked ledge, pos=%s" % runner.global_position, stage)
 		return
-	if not await _wait_grounded(runner):
-		await _fail("Mantle never landed on actual ledge", stage)
+	if not await _wait_traversal_settled(runner):
+		await _fail("Mantle never physically completed and landed on actual ledge", stage)
 		return
 
 	# Exceeding the authored height cap must never produce an illicit mantle.
