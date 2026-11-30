@@ -146,12 +146,18 @@ func _run() -> void:
 	_solid(stage, "HighWall", Vector3(0.0, 1.05, -1.55), Vector3(2.2, 2.10, 1.3))
 	runner.global_position = Vector3.ZERO
 	runner.velocity = Vector3.ZERO
+	# Repositioning in this white-box fixture invalidates the prior contact
+	# cache; give the retained CharacterBody3D physics several real frames to
+	# establish a new floor and rearm the consumed traversal input.
+	for i in range(4):
+		await physics_frame
 	if not await _wait_grounded(runner):
 		await _fail("Runner not grounded for high-wall reject fixture", stage)
 		return
 	before = events.size()
-	if not runner.request_traversal_action() or events.size() != before + 1 or events.back() != "jump":
-		await _fail("Tall wall improperly allowed a mantle, rather than ordinary jump", stage)
+	var accepted := runner.request_traversal_action()
+	if not accepted or events.size() != before + 1 or events.back() != "jump":
+		await _fail("Tall wall rejected wrong: accepted=%s event=%s floor=%s consumed=%s stage=%s pos=%s" % [accepted, events.back(), runner.is_on_floor(), runner.get("_traversal_consumed"), runner.get("_traverse_stage"), runner.global_position], stage)
 		return
 	print("[RUNNER_GROUNDED_TRAVERSAL] PASS — jump/gravity/landing, no air-jump, lock/mount gates, physical low vault and tall mantle, high-wall reject")
 	await _finish(0, stage)
