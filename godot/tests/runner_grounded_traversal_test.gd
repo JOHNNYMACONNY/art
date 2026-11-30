@@ -79,8 +79,18 @@ func _run() -> void:
 	if runner.request_traversal_action():
 		await _fail("Airborne double jump was accepted", stage)
 		return
+	var airborne_footsteps := [0]
+	runner.footstep_triggered.connect(func(): airborne_footsteps[0] += 1)
+	runner.set_joystick_input(Vector2(0.0, -1.0))
 	var apex := runner.global_position.y
-	for i in range(40):
+	for i in range(25):
+		await physics_frame
+		apex = maxf(apex, runner.global_position.y)
+	if airborne_footsteps[0] != 0:
+		await _fail("Jumping with horizontal input played footsteps in midair", stage)
+		return
+	runner.set_joystick_input(Vector2.ZERO)
+	for i in range(15):
 		await physics_frame
 		apex = maxf(apex, runner.global_position.y)
 	if apex < 0.45:
